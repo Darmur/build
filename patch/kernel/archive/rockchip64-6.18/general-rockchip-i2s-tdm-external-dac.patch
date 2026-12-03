@@ -1,0 +1,112 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Darmur <2484663+Darmur@users.noreply.github.com>
+Date: Sun, 06 Dec 2026 18:30:00 +0100
+Subject: ASoC: rockchip: i2s-tdm: 384 kHz rates and fixed MCLK for I2S DACs
+
+Changes for an external I2S DAC in clock master mode:
+
+* Allow sample rates up to 384 kHz. The controller is limited to
+  192 kHz only by the driver; the Rockchip BSP driver accepts any rate.
+
+* Optional property rockchip,mclk-rates = <f44k1 f48k>. MCLK is then
+  f44k1 for the 44.1 kHz rate family and f48k for the 48 kHz family,
+  instead of the rate set by the machine driver. BCLK is divided down
+  from it. The mclk gate on RK3568 (MCLK_I2S*_TX) has no
+  CLK_SET_RATE_PARENT, so the rate is set on its parent clock.
+
+* With rockchip,trcm-sync-tx-only the receiver runs from the TX clocks
+  and the driver never sets the mclk_rx rate, but it still enabled the
+  clock (1 GHz from CPLL on RK3566). Drop mclk_rx at probe in this
+  mode, so it stays gated. The RX clear bit then never self-clears, so
+  skip it: otherwise every stream stop logs "clear failed, reset txrx"
+  and resets the controller.
+
+Assisted-by: Claude Opus 5.5
+Signed-off-by: Darmur <2484663+Darmur@users.noreply.github.com>
+---
+ sound/soc/rockchip/rockchip_i2s_tdm.c | 31 ++++++++++++++++---
+ 1 file changed, 27 insertions(+), 4 deletions(-)
+
+diff --git a/sound/soc/rockchip/rockchip_i2s_tdm.c b/sound/soc/rockchip/rockchip_i2s_tdm.c
+--- a/sound/soc/rockchip/rockchip_i2s_tdm.c
++++ b/sound/soc/rockchip/rockchip_i2s_tdm.c
+@@ -72,6 +72,7 @@ struct rk_i2s_tdm_dev {
+ 	struct snd_soc_dai_driver *dai;
+ 	unsigned int mclk_rx_freq;
+ 	unsigned int mclk_tx_freq;
++	unsigned int mclk_rates[2];
+ };
+ 
+ static int to_ch_num(unsigned int val)
+@@ -217,8 +218,14 @@ static void rockchip_snd_xfer_clear(struct rk_i2s_tdm_dev *i2s_tdm,
+ 	unsigned int xfer_val = 0;
+ 	unsigned int val;
+ 	int retry = 10;
+-	bool tx = clr & I2S_CLR_TXC;
+-	bool rx = clr & I2S_CLR_RXC;
++	bool tx, rx;
++
++	/* mclk_rx gated (TX-only TRCM): the RX clear would never complete */
++	if (!i2s_tdm->mclk_rx)
++		clr &= ~I2S_CLR_RXC;
++
++	tx = clr & I2S_CLR_TXC;
++	rx = clr & I2S_CLR_RXC;
+ 
+ 	if (!(rx || tx))
+ 		return;
+@@ -675,6 +682,15 @@ static int rockchip_i2s_tdm_hw_params(struct snd_pcm_substream *substream,
+ 		if (!mclk_rate)
+ 			mclk_rate = DEFAULT_MCLK_FS * params_rate(params);
+ 
++		if (i2s_tdm->mclk_rates[0]) {
++			/* Fixed MCLK: [0] for 44.1 kHz rates, [1] for 48 kHz rates */
++			mclk_rate = i2s_tdm->mclk_rates[params_rate(params) % 4000 ? 0 : 1];
++			/* The mclk gate cannot change rate: set the clock feeding it */
++			err = clk_set_rate(clk_get_parent(mclk), mclk_rate);
++			if (err)
++				return err;
++		}
++
+ 		err = clk_set_rate(mclk, mclk_rate);
+ 		if (err)
+ 			return err;
+@@ -1071,7 +1087,7 @@ static int rockchip_i2s_tdm_init_dai(struct rk_i2s_tdm_dev *i2s_tdm)
+ 		dai->playback.stream_name  = "Playback";
+ 		dai->playback.channels_min = 2;
+ 		dai->playback.channels_max = 8;
+-		dai->playback.rates = SNDRV_PCM_RATE_8000_192000;
++		dai->playback.rates = SNDRV_PCM_RATE_8000_384000;
+ 		dai->playback.formats = formats;
+ 	}
+ 
+@@ -1079,7 +1095,7 @@ static int rockchip_i2s_tdm_init_dai(struct rk_i2s_tdm_dev *i2s_tdm)
+ 		dai->capture.stream_name  = "Capture";
+ 		dai->capture.channels_min = 2;
+ 		dai->capture.channels_max = 8;
+-		dai->capture.rates = SNDRV_PCM_RATE_8000_192000;
++		dai->capture.rates = SNDRV_PCM_RATE_8000_384000;
+ 		dai->capture.formats = formats;
+ 	}
+ 
+@@ -1247,6 +1263,9 @@ static int rockchip_i2s_tdm_probe(struct platform_device *pdev)
+ 	i2s_tdm->soc_data = device_get_match_data(&pdev->dev);
+ 	i2s_tdm->frame_width = 64;
+ 
++	of_property_read_u32_array(node, "rockchip,mclk-rates",
++				   i2s_tdm->mclk_rates, 2);
++
+ 	i2s_tdm->clk_trcm = TRCM_TXRX;
+ 	if (of_property_read_bool(node, "rockchip,trcm-sync-tx-only"))
+ 		i2s_tdm->clk_trcm = TRCM_TX;
+@@ -1297,6 +1316,10 @@ static int rockchip_i2s_tdm_probe(struct platform_device *pdev)
+ 				     "Failed to get clock mclk_rx\n");
+ 	}
+ 
++	/* TX-only TRCM: RX runs from the TX clocks, keep mclk_rx gated */
++	if (i2s_tdm->clk_trcm == TRCM_TX)
++		i2s_tdm->mclk_rx = NULL;
++
+ 	i2s_tdm->io_multiplex =
+ 		of_property_read_bool(node, "rockchip,io-multiplex");
+ 
