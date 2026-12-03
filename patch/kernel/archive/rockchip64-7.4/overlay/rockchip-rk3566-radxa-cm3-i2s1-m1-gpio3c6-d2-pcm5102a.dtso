@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * Radxa CM3: I2S1 (mux m1, GPIO3_C6 to GPIO3_D2) with a generic I2S DAC
+ * card named "I2S", for DACs that need no control bus (PCM5102A-style).
+ * On the CM4 IO board these are the Pi PCM header pins:
+ *
+ *   signal  SoC pin   CM3 J69  40-pin header
+ *   MCLK    GPIO3_C6  41       22 (GPIO25)
+ *   BCLK    GPIO3_C7  49       12 (GPIO18)
+ *   LRCK    GPIO3_D0  26       35 (GPIO19)
+ *   DOUT    GPIO3_D1  25       40 (GPIO21)
+ *   DIN     GPIO3_D2  27       38 (GPIO20)
+ *
+ * The name gives function, pin mux, SoC pins and codec:
+ * i2s1, m1, GPIO3_C6-D2, pcm5102a.
+ *
+ * Enabled by default on radxa-cm3-rpi-cm4-io (DEFAULT_OVERLAYS); to
+ * disable it, remove radxa-cm3-i2s1-m1-gpio3c6-d2-pcm5102a
+ * from overlays= in /boot/armbianEnv.txt.
+ */
+
+/dts-v1/;
+/plugin/;
+
+#include <dt-bindings/clock/rk3568-cru.h>
+
+&{/} {
+	/*
+	 * The PCM5102A codec is a placeholder: 44.1-384 kHz, S16/S24/S32;
+	 * lower rates are removed by general-asoc-pcm5102a-rates-44k1-384k.patch.
+	 * The CPU is clock master. BCLK is always 64fs, also for 16-bit
+	 * streams (i2s-tdm default frame width 64).
+	 * MCLK is fixed per rate family (rockchip,mclk-rates on &i2s1_8ch)
+	 * and is output on GPIO3_C6 while a stream runs.
+	 * No mclk-fs here: it would override the fixed MCLK.
+	 */
+	i2s_dac: i2s-dac {
+		compatible = "ti,pcm5102a";
+		#sound-dai-cells = <0>;
+		assigned-clocks = <&cru I2S1_MCLKOUT_TX>;
+		assigned-clock-parents = <&cru CLK_I2S1_8CH_TX>;
+	};
+
+	i2s_sound: i2s-sound {
+		compatible = "simple-audio-card";
+		simple-audio-card,name = "I2S";
+		simple-audio-card,format = "i2s";
+		simple-audio-card,bitclock-master = <&i2s_sound_cpu>;
+		simple-audio-card,frame-master = <&i2s_sound_cpu>;
+
+		i2s_sound_cpu: simple-audio-card,cpu {
+			sound-dai = <&i2s1_8ch>;
+		};
+
+		simple-audio-card,codec {
+			sound-dai = <&i2s_dac>;
+			/* enabled by the card while a stream runs */
+			clocks = <&cru I2S1_MCLKOUT_TX>;
+		};
+	};
+};
+
+/*
+ * No RX clock pins are used, so RX runs on the TX clocks. MCLK: 45.1584 MHz
+ * for 44.1 kHz rates, 49.152 MHz for 48 kHz rates (needs
+ * general-rockchip-i2s-tdm-external-dac.patch).
+ */
+&i2s1_8ch {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2s1m1_sclktx &i2s1m1_lrcktx &i2s1m1_sdi0 &i2s1m1_sdo0
+		     &i2s1m1_mclk>;
+	rockchip,mclk-rates = <45158400 49152000>;
+	rockchip,trcm-sync-tx-only;
+	status = "okay";
+};

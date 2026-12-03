@@ -66,6 +66,12 @@ dtbo-$(CONFIG_ARCH_ROCKCHIP) += \
 	rockchip-rk3566-uart3-m0.dtbo \
 	rockchip-rk3566-uart7-m2.dtbo \
 	rockchip-rk3566-uart9-m2.dtbo \
+	rockchip-rk3566-radxa-cm3-spdif-m2-gpio4c4-j1-pin70.dtbo \
+	rockchip-rk3566-radxa-cm3-spdif-m0-gpio1a4-j1-pin40.dtbo \
+	rockchip-rk3566-radxa-cm3-i2s1-m1-gpio3c6-d2-pcm5102a.dtbo \
+	rockchip-rk3566-radxa-cm3-hdmi-audio-disable.dtbo \
+	rockchip-rk3566-radxa-cm3-uart3-m0-gpio1a1-a0-j1-pin44-46.dtbo \
+	rockchip-rk3566-radxa-cm3-uart7-m2-gpio4a2-a3-j1-pin83-85.dtbo \
 	rockchip-rk3568-dshanpi-r1-disable-pcie.dtbo \
 	rockchip-rk3568-nanopi-r5c-leds.dtbo \
 	rockchip-rk3568-nanopi-r5s-leds.dtbo \

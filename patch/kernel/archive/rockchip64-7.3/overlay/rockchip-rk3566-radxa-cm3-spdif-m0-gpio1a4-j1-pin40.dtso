@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * Radxa CM3: S/PDIF TX on GPIO1_A4 (spdifm0_tx), CM3 connector J1 (third
+ * connector) pin 40, with a "SPDIF" sound card on the generic
+ * linux,spdif-dit codec. 3.3V logic level. The CM4 IO board has no J1
+ * socket, so the output is only reachable on carriers that route J1.
+ *
+ * The name gives function, pin mux, SoC pin and CM3 connector pin:
+ * spdif, m0 (spdifm0_tx), GPIO1_A4, J1 pin 40.
+ *
+ * Not enabled by default. There is one S/PDIF controller, so enable only
+ * one radxa-cm3-spdif-* overlay: in overlays= in /boot/armbianEnv.txt,
+ * replace radxa-cm3-spdif-m2-gpio4c4-j1-pin70
+ * with radxa-cm3-spdif-m0-gpio1a4-j1-pin40.
+ */
+
+/dts-v1/;
+/plugin/;
+
+#include <dt-bindings/clock/rk3568-cru.h>
+
+&{/} {
+	spdif_dit: spdif-dit {
+		compatible = "linux,spdif-dit";
+		#sound-dai-cells = <0>;
+	};
+
+	spdif_sound: spdif-sound {
+		compatible = "simple-audio-card";
+		simple-audio-card,name = "SPDIF";
+		/* MCLK = 256fs, the SPDIF block divides by 2 (see &spdif) */
+		simple-audio-card,mclk-fs = <256>;
+
+		simple-audio-card,cpu {
+			sound-dai = <&spdif>;
+		};
+
+		simple-audio-card,codec {
+			sound-dai = <&spdif_dit>;
+		};
+	};
+};
+
+&spdif {
+	/*
+	 * GPLL (1200 MHz) reaches every 256fs MCLK exactly through the
+	 * fractional divider (e.g. 128/3125 for 49.152 MHz, 588/15625 for
+	 * 45.1584 MHz); CPLL (1000 MHz) cannot for the 44.1 kHz family.
+	 */
+	assigned-clocks = <&cru MCLK_SPDIF_8CH_SRC>;
+	assigned-clock-parents = <&cru PLL_GPLL>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&spdifm0_tx>;
+	status = "okay";
+};

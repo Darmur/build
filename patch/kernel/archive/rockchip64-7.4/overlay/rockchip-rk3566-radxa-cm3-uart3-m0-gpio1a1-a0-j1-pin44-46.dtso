@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * Radxa CM3: UART3 (/dev/ttyS3), TX and RX only, no flow control.
+ * TX on GPIO1_A1, CM3 connector J1 (third connector) pin 44; RX on
+ * GPIO1_A0, J1 pin 46. 3.3V logic level. The CM4 IO board has no J1
+ * socket, so the UART is only reachable on carriers that route J1.
+ *
+ * The name gives function, pin mux, SoC pins and CM3 connector pins:
+ * uart3, m0 (uart3m0_xfer), GPIO1_A1-A0, J1 pins 44-46.
+ *
+ * Enabled by default on radxa-cm3-rpi-cm4-io (DEFAULT_OVERLAYS); to
+ * disable it, remove radxa-cm3-uart3-m0-gpio1a1-a0-j1-pin44-46
+ * from overlays= in /boot/armbianEnv.txt.
+ */
+
+/dts-v1/;
+/plugin/;
+
+&uart3 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart3m0_xfer>;
+	status = "okay";
+};

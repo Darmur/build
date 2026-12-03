@@ -24,7 +24,12 @@ rockchip (Rockchip)
 
 **RK3566:**
 - i2c2-m1, i2c3-m0, i2c4-m0, opp-2ghz, pwm7, pwm11-m1, pwm15-m1, sata2, spi3-m0-cs0-spidev,
-  uart3-m0, uart7-m2, uart9-m2, radxa-zero-3w-ext-ant,
+  uart3-m0, uart7-m2, uart9-m2, radxa-zero-3w-ext-ant, radxa-cm3-spdif-m2-gpio4c4-j1-pin70,
+  radxa-cm3-spdif-m0-gpio1a4-j1-pin40,
+  radxa-cm3-i2s1-m1-gpio3c6-d2-pcm5102a,
+  radxa-cm3-hdmi-audio-disable,
+  radxa-cm3-uart3-m0-gpio1a1-a0-j1-pin44-46,
+  radxa-cm3-uart7-m2-gpio4a2-a3-j1-pin83-85,
   eltay-rm66-pdm, eltay-rm66-pocketterm35-touch-5d, eltay-rm66-usb-gadget
 
 **RK3568:**
@@ -42,6 +47,70 @@ rockchip (Rockchip)
   hinlink-h88k-240x135-lcd, orangepi-5-ultra-rkvenc-dual
 
 ### Overlay details:
+
+### rk3566-radxa-cm3-hdmi-audio-disable
+
+Disables HDMI audio on the Radxa CM3: the HDMI sound card and the I2S0 controller that feeds it.
+HDMI video is not affected, and the I2S1 overlays keep working.
+It is enabled by default on radxa-cm3-rpi-cm4-io. To re-enable HDMI audio, remove `radxa-cm3-hdmi-audio-disable` from `overlays` in `/boot/armbianEnv.txt` and reboot.
+
+### rk3566-radxa-cm3-i2s1-m1-gpio3c6-d2-pcm5102a
+
+Enables I2S1 on the Radxa CM3 with a generic I2S DAC sound card named "I2S", for DACs that need
+no control bus (PCM5102A-style). The CPU is clock master, BCLK is 64fs, 44.1-384 kHz.
+
+* MCLK: GPIO3_C6, CM3 J69 pin 41, 40-pin header pin 22 on the CM4 IO board.
+* BCLK: GPIO3_C7, CM3 J69 pin 49, header pin 12.
+* LRCK: GPIO3_D0, CM3 J69 pin 26, header pin 35.
+* DOUT: GPIO3_D1, CM3 J69 pin 25, header pin 40.
+* DIN: GPIO3_D2, CM3 J69 pin 27, header pin 38.
+
+The name gives function, pin mux, SoC pins and codec: i2s1, m1, GPIO3_C6-D2, pcm5102a.
+It is enabled by default on radxa-cm3-rpi-cm4-io. To disable it, remove `radxa-cm3-i2s1-m1-gpio3c6-d2-pcm5102a`
+from `overlays` in `/boot/armbianEnv.txt` and reboot.
+
+### rk3566-radxa-cm3-spdif-m2-gpio4c4-j1-pin70
+
+Enables S/PDIF TX on the Radxa CM3 with a sound card named "SPDIF".
+
+* Output: GPIO4_C4 (spdifm2_tx), CM3 connector J1 (third connector) pin 70, 3.3V logic level.
+
+The CM4 IO board has no J1 socket, so the output is only reachable on carriers that route J1.
+The name gives function, pin mux, SoC pin and CM3 connector pin: spdif, m2, GPIO4_C4, J1 pin 70.
+It is enabled by default on radxa-cm3-rpi-cm4-io.
+To disable it, remove `radxa-cm3-spdif-m2-gpio4c4-j1-pin70` from `overlays` in `/boot/armbianEnv.txt` and reboot.
+
+### rk3566-radxa-cm3-spdif-m0-gpio1a4-j1-pin40
+
+Enables S/PDIF TX on the Radxa CM3 with a sound card named "SPDIF", on the other usable pin.
+
+* Output: GPIO1_A4 (spdifm0_tx), CM3 connector J1 (third connector) pin 40, 3.3V logic level.
+
+The name gives function, pin mux, SoC pin and CM3 connector pin: spdif, m0, GPIO1_A4, J1 pin 40.
+It is not enabled by default. There is one S/PDIF controller, so enable only one
+radxa-cm3-spdif-* overlay: replace `radxa-cm3-spdif-m2-gpio4c4-j1-pin70` with `radxa-cm3-spdif-m0-gpio1a4-j1-pin40` in `overlays` in `/boot/armbianEnv.txt` and reboot.
+
+### rk3566-radxa-cm3-uart3-m0-gpio1a1-a0-j1-pin44-46
+
+Enables UART3 (/dev/ttyS3) on the Radxa CM3, TX and RX only, no flow control.
+
+* TX: GPIO1_A1, CM3 connector J1 (third connector) pin 44, 3.3V logic level.
+* RX: GPIO1_A0, CM3 connector J1 pin 46, 3.3V logic level.
+
+The name gives function, pin mux, SoC pins and CM3 connector pins: uart3, m0, GPIO1_A1-A0, J1 pins 44-46.
+It is enabled by default on radxa-cm3-rpi-cm4-io. To disable it, remove `radxa-cm3-uart3-m0-gpio1a1-a0-j1-pin44-46`
+from `overlays` in `/boot/armbianEnv.txt` and reboot.
+
+### rk3566-radxa-cm3-uart7-m2-gpio4a2-a3-j1-pin83-85
+
+Enables UART7 (/dev/ttyS7) on the Radxa CM3, TX and RX only, no flow control.
+
+* TX: GPIO4_A2, CM3 connector J1 (third connector) pin 83, 3.3V logic level.
+* RX: GPIO4_A3, CM3 connector J1 pin 85, 3.3V logic level.
+
+The name gives function, pin mux, SoC pins and CM3 connector pins: uart7, m2, GPIO4_A2-A3, J1 pins 83-85.
+It is not enabled by default. To use it, add `radxa-cm3-uart7-m2-gpio4a2-a3-j1-pin83-85` to `overlays` in
+`/boot/armbianEnv.txt` and reboot.
 
 ### eltay-rm66-usb-gadget
 

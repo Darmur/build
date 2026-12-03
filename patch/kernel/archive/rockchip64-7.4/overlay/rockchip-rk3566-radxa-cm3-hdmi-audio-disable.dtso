@@ -1,0 +1,20 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * Radxa CM3: disable HDMI audio, the HDMI sound card and the I2S0
+ * controller that feeds it. HDMI video is not affected.
+ *
+ * Enabled by default on radxa-cm3-rpi-cm4-io (DEFAULT_OVERLAYS); to
+ * re-enable HDMI audio, remove radxa-cm3-hdmi-audio-disable
+ * from overlays= in /boot/armbianEnv.txt.
+ */
+
+/dts-v1/;
+/plugin/;
+
+&hdmi_sound {
+	status = "disabled";
+};
+
+&i2s0_8ch {
+	status = "disabled";
+};
