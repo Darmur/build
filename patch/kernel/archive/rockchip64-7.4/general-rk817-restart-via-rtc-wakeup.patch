@@ -1,0 +1,173 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Darmur <2484663+Darmur@users.noreply.github.com>
+Date: Wed, 02 Dec 2026 16:30:00 +0100
+Subject: mfd: rk8xx: optional RK817 restart via RTC alarm power-on
+
+On the Radxa CM3 (RK3566) the boot ROM hangs after a warm reset (RK817
+DEV_RST, SoC global reset or watchdog), with or without an SD card in
+the slot, while a cold power-on boots fine.
+
+With the DT property "rockchip,restart-via-rtc-wakeup" on the PMIC node,
+the restart handler waits for the next RTC second, arms the RK817 RTC
+alarm and powers the PMIC off, so every kernel restart (reboot, panic,
+sysrq b) becomes a cold boot. The optional property value is the off time
+in seconds, 1 to 60 (default 4). The alarm is computed in the RTC's own
+calendar, which has a November 31st. After DEV_OFF the handler waits up
+to 500 ms for the power to drop instead of returning, so the next restart
+handler (PSCI) cannot warm-reset the SoC first. Falls back to DEV_RST if
+the PMIC cannot be programmed or does not power off.
+
+Assisted-by: Claude Opus 5.5
+Signed-off-by: Darmur <2484663+Darmur@users.noreply.github.com>
+---
+ drivers/mfd/rk8xx-core.c | 121 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 121 insertions(+)
+
+diff --git a/drivers/mfd/rk8xx-core.c b/drivers/mfd/rk8xx-core.c
+--- a/drivers/mfd/rk8xx-core.c
++++ b/drivers/mfd/rk8xx-core.c
+@@ -10,7 +10,9 @@
+  * Author: Wadim Egorov <w.egorov@phytec.de>
+  */
+ 
++#include <linux/bcd.h>
+ #include <linux/bitfield.h>
++#include <linux/delay.h>
+ #include <linux/interrupt.h>
+ #include <linux/mfd/rk808.h>
+ #include <linux/mfd/core.h>
+@@ -711,15 +713,134 @@
+ 	return NOTIFY_DONE;
+ }
+ 
++/*
++ * Restart as power-off plus RTC alarm power-on, i.e. a real cold boot, for
++ * boards that do not come back from a warm reset (DEV_RST or SoC global
++ * reset): the RK3566 boot ROM on the Radxa CM3 hangs after one.
++ */
++#define RK817_RTC_GET_TIME		BIT(6)
++#define RK817_RTC_IT_ALARM		BIT(3)
++#define RK817_RTC_STATUS_CLEAR		0xfe
++#define RK817_RTC_WAKE_DELAY_DEFAULT	4
++#define RK817_RTC_WAKE_DELAY_MAX	60
++
++/* Latch the running time into the shadow registers and read sec..year */
++static int rk817_rtc_read(struct regmap *map, u8 *t)
++{
++	int ret;
++
++	ret = regmap_update_bits(map, RK817_RTC_CTRL_REG, RK817_RTC_GET_TIME,
++				 RK817_RTC_GET_TIME);
++	ret = ret ?: regmap_update_bits(map, RK817_RTC_CTRL_REG,
++					RK817_RTC_GET_TIME, 0);
++	return ret ?: regmap_bulk_read(map, RK817_SECONDS_REG, t, 6);
++}
++
++/*
++ * Add one second in the RTC's own calendar, which counts November with 31
++ * days (see rtc-rk808.c); years are 2000-2099, so every 4th one is leap.
++ */
++static void rk817_rtc_tick(u8 *t)
++{
++	static const u8 mdays[12] = { 31, 28, 31, 30, 31, 30,
++				      31, 31, 30, 31, 31, 31 };
++	unsigned int sec = bcd2bin(t[0] & 0x7f), min = bcd2bin(t[1] & 0x7f);
++	unsigned int hour = bcd2bin(t[2] & 0x3f), day = bcd2bin(t[3] & 0x3f);
++	unsigned int mon = bcd2bin(t[4] & 0x1f), year = bcd2bin(t[5]);
++	unsigned int last = mdays[(mon - 1) % 12] + (mon == 2 && !(year % 4));
++
++	if (++sec == 60) {
++		sec = 0;
++		if (++min == 60) {
++			min = 0;
++			if (++hour == 24) {
++				hour = 0;
++				if (++day > last) {
++					day = 1;
++					if (++mon > 12) {
++						mon = 1;
++						year = (year + 1) % 100;
++					}
++				}
++			}
++		}
++	}
++	t[0] = bin2bcd(sec);
++	t[1] = bin2bcd(min);
++	t[2] = bin2bcd(hour);
++	t[3] = bin2bcd(day);
++	t[4] = bin2bcd(mon);
++	t[5] = bin2bcd(year);
++}
++
++static int rk817_restart_via_rtc(struct rk808 *rk808, u32 delay)
++{
++	struct regmap *map = rk808->regmap;
++	u8 t[6], now[6];
++	int i, ret;
++
++	/*
++	 * Wait for the next second to start, so the PMIC is off for exactly
++	 * @delay seconds and not anything between @delay - 1 and @delay.
++	 */
++	ret = rk817_rtc_read(map, t);
++	for (i = 0; !ret && i < 120; i++) {
++		mdelay(10);
++		ret = rk817_rtc_read(map, now);
++		if (!ret && now[0] != t[0])
++			break;
++	}
++	if (ret)
++		return ret;
++	if (i == 120)
++		return -ETIMEDOUT;
++
++	for (i = 0; i < clamp(delay, 1U, RK817_RTC_WAKE_DELAY_MAX); i++)
++		rk817_rtc_tick(now);
++
++	ret = regmap_update_bits(map, RK817_RTC_INT_REG, RK817_RTC_IT_ALARM, 0);
++	ret = ret ?: regmap_bulk_write(map, RK817_ALARM_SECONDS_REG, now, 6);
++	ret = ret ?: regmap_write(map, RK817_RTC_STATUS_REG,
++				  RK817_RTC_STATUS_CLEAR);
++	ret = ret ?: regmap_update_bits(map, RK817_RTC_INT_REG,
++					RK817_RTC_IT_ALARM, RK817_RTC_IT_ALARM);
++	ret = ret ?: regmap_update_bits(map, RK817_SYS_CFG(3), DEV_OFF,
++					DEV_OFF);
++	if (ret)
++		return ret;
++
++	/*
++	 * Wait here for the power to go. Returning would run the next restart
++	 * handler (PSCI), which warm-resets the SoC while the PMIC is still
++	 * powering down, and the boot ROM hangs on that warm reset.
++	 */
++	mdelay(500);
++	return -ETIMEDOUT;
++}
++
+ static int rk808_restart(struct sys_off_data *data)
+ {
+ 	struct rk808 *rk808 = data->cb_data;
++	u32 delay = RK817_RTC_WAKE_DELAY_DEFAULT;
+ 	unsigned int reg, bit;
+ 	int ret;
+ 
+ 	switch (rk808->variant) {
+ 	case RK809_ID:
+ 	case RK817_ID:
++		/* Optional value: PMIC off time in seconds, default 4 */
++		if (device_property_present(rk808->dev,
++					    "rockchip,restart-via-rtc-wakeup")) {
++			device_property_read_u32(rk808->dev,
++						 "rockchip,restart-via-rtc-wakeup",
++						 &delay);
++			ret = rk817_restart_via_rtc(rk808, delay);
++			if (!ret)
++				return NOTIFY_DONE;
++			dev_err(rk808->dev,
++				"RTC wakeup restart failed (%d), using reset\n",
++				ret);
++		}
+ 		reg = RK817_SYS_CFG(3);
+ 		bit = DEV_RST;
+ 		break;
