@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Darmur <2484663+Darmur@users.noreply.github.com>
+Date: Tue, 01 Dec 2026 16:22:23 +0100
+Subject: usb: dwc3: drd: do not override host mode from extcon
+
+The reset-quirk rework of dwc3_drd_update() sets mode to HOST when
+extcon reports EXTCON_USB_HOST, but then, when usb3_phy_reset_quirk is
+not set, unconditionally overwrites it with DEVICE. Every extcon based
+OTG port therefore stays in device mode, even with the ID pin grounded
+(seen on Radxa CM3 on the RPi CM4 IO Board: USB hub never enumerates).
+Only fall back to DEVICE when the ID state is not host.
+
+Assisted-by: Claude Opus 5.5
+Signed-off-by: Darmur <2484663+Darmur@users.noreply.github.com>
+---
+ drivers/usb/dwc3/drd.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/usb/dwc3/drd.c b/drivers/usb/dwc3/drd.c
+index c8a89b1..ec2a268 100644
+--- a/drivers/usb/dwc3/drd.c
++++ b/drivers/usb/dwc3/drd.c
+@@ -436,7 +436,7 @@ static void dwc3_drd_update(struct dwc3 *dwc)
+ 			ret = extcon_get_state(dwc->edev, EXTCON_USB);
+ 			if (ret > 0)
+ 				mode = DWC3_GCTL_PRTCAP_DEVICE;
+-		} else {
++		} else if (mode != DWC3_GCTL_PRTCAP_HOST) {
+ 			mode = DWC3_GCTL_PRTCAP_DEVICE;
+ 		}
+ 
