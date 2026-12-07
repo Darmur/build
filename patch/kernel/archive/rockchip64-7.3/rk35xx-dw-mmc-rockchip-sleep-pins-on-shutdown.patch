@@ -1,0 +1,55 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Darmur <2484663+Darmur@users.noreply.github.com>
+Date: Mon, 07 Dec 2026 11:00:00 +0100
+Subject: mmc: dw_mmc-rockchip: select the sleep pin state on shutdown
+
+On shutdown and restart, switch the pins to the "sleep" pinctrl state,
+if the DT has one. A card whose supply stays on across a restart is then
+no longer driven by the controller: a board can put the bus pins in GPIO
+input with pull-down and the card detect back to its cold-boot state.
+
+Without a "sleep" state nothing changes. The driver selects this state
+nowhere else, so runtime and system suspend are not affected.
+
+Assisted-by: Claude Opus 5.5
+Signed-off-by: Darmur <2484663+Darmur@users.noreply.github.com>
+---
+ drivers/mmc/host/dw_mmc-rockchip.c | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/drivers/mmc/host/dw_mmc-rockchip.c b/drivers/mmc/host/dw_mmc-rockchip.c
+--- a/drivers/mmc/host/dw_mmc-rockchip.c
++++ b/drivers/mmc/host/dw_mmc-rockchip.c
+@@ -10,6 +10,7 @@
+ #include <linux/mmc/host.h>
+ #include <linux/of_address.h>
+ #include <linux/mmc/slot-gpio.h>
++#include <linux/pinctrl/consumer.h>
+ #include <linux/pm_runtime.h>
+ #include <linux/slab.h>
+ 
+@@ -634,6 +635,16 @@ static int dw_mci_rockchip_runtime_resume(struct device *dev)
+ 	return ret;
+ }
+ 
++/*
++ * On shutdown and restart, switch the pins to the "sleep" state, if the DT
++ * has one, so a card that stays powered is no longer driven by the
++ * controller.
++ */
++static void dw_mci_rockchip_shutdown(struct platform_device *pdev)
++{
++	pinctrl_pm_select_sleep_state(&pdev->dev);
++}
++
+ static const struct dev_pm_ops dw_mci_rockchip_dev_pm_ops = {
+ 	SYSTEM_SLEEP_PM_OPS(pm_runtime_force_suspend, pm_runtime_force_resume)
+ 	RUNTIME_PM_OPS(dw_mci_rockchip_runtime_suspend, dw_mci_rockchip_runtime_resume, NULL)
+@@ -642,6 +653,7 @@ static const struct dev_pm_ops dw_mci_rockchip_dev_pm_ops = {
+ static struct platform_driver dw_mci_rockchip_pltfm_driver = {
+ 	.probe		= dw_mci_rockchip_probe,
+ 	.remove		= dw_mci_rockchip_remove,
++	.shutdown	= dw_mci_rockchip_shutdown,
+ 	.driver		= {
+ 		.name		= "dwmmc_rockchip",
+ 		.probe_type	= PROBE_PREFER_ASYNCHRONOUS,
