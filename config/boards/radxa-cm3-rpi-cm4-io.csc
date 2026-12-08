@@ -20,3 +20,16 @@ function pre_install_kernel_debs__radxa_cm3_rpi_cm4_io_ifnames() {
 	display_alert "$BOARD" "add net.ifnames=0 to extraargs in armbianEnv.txt"
 	run_host_command_logged sed -i "'s/^extraargs=.*/& net.ifnames=0/'" "${SDCARD}"/boot/armbianEnv.txt
 }
+
+# rockchip-rk3566-fixup.scr parses the GPIO names in param_gpio_high/param_gpio_low with setexpr
+function post_config_uboot_target__radxa_cm3_rpi_cm4_io_setexpr() {
+	display_alert "$BOARD" "enable setexpr in U-Boot for param_gpio_high/param_gpio_low"
+	# the Radxa U-Boot tree has no scripts/config; olddefconfig runs after this hook
+	run_host_command_logged sed -i "'s/^# CONFIG_CMD_SETEXPR is not set$/CONFIG_CMD_SETEXPR=y/'" .config
+}
+
+function pre_install_kernel_debs__radxa_cm3_rpi_cm4_io_gpio_lists() {
+	display_alert "$BOARD" "add empty param_gpio_high/param_gpio_low to armbianEnv.txt"
+	run_host_command_logged echo "param_gpio_high=" ">>" "${SDCARD}"/boot/armbianEnv.txt
+	run_host_command_logged echo "param_gpio_low=" ">>" "${SDCARD}"/boot/armbianEnv.txt
+}

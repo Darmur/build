@@ -26,6 +26,18 @@ for the LCKFB TaishanPi 3M (RK3576):
 
 ### Overlay details:
 
+### RK3566/RK3568 GPIO outputs from armbianEnv.txt
+
+The fixup script rockchip-rk3566-fixup.scr drives the listed GPIOs high or low as soon as the
+kernel GPIO driver probes. No overlay is needed. Separate several GPIOs with spaces:
+
+```
+param_gpio_high=GPIO3_D4 GPIO3_D3
+param_gpio_low=GPIO4_A0
+```
+
+Reboot after saving the changes. U-Boot needs setexpr (CONFIG_CMD_SETEXPR and CONFIG_REGEX).
+
 ### rk3566-radxa-cm3-hdmi-audio-disable
 
 Disables HDMI audio on the Radxa CM3: the HDMI sound card and the I2S0 controller that feeds it.

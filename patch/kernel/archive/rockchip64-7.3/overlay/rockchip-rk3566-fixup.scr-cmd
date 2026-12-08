@@ -1,0 +1,45 @@
+# RK3566/RK3568 DT fixup script, run by the boot script after the overlays.
+#
+# GPIO outputs from /boot/armbianEnv.txt: the listed GPIOs are driven high
+# or low as soon as the kernel GPIO driver probes. Separate several GPIOs
+# with spaces:
+#
+#   param_gpio_high=GPIO3_D4 GPIO3_D3
+#   param_gpio_low=GPIO4_A0
+#
+# Needs setexpr (CONFIG_CMD_SETEXPR and CONFIG_REGEX) in U-Boot. setexpr prints
+# its results with a 0x prefix in some U-Boot versions; tmp_pin drops it.
+
+setenv decompose_pin 'setexpr tmp_bankno sub "GPIO(0|1|2|3|4)_\\S\\d+" "\\1";
+setexpr tmp_bank sub "GPIO\\d_(\\S)\\d+" "\\1";
+test "${tmp_bank}" = "A" && setenv tmp_bank 0;
+test "${tmp_bank}" = "B" && setenv tmp_bank 1;
+test "${tmp_bank}" = "C" && setenv tmp_bank 2;
+test "${tmp_bank}" = "D" && setenv tmp_bank 3;
+setexpr tmp_pin sub "GPIO\\d_\\S(\\d+)" "\\1";
+setexpr tmp_bank ${tmp_bank} * 8;
+setexpr tmp_pin ${tmp_bank} + ${tmp_pin}'
+
+setenv add_gpio_hog 'setenv tmp_bankno ${tmp_gpio};
+setenv tmp_bank ${tmp_gpio};
+setenv tmp_pin ${tmp_gpio};
+run decompose_pin;
+setexpr tmp_pin sub "^0x" "";
+fdt get value tmp_path /__symbols__ gpio${tmp_bankno};
+fdt mknode ${tmp_path} hog-${tmp_gpio};
+fdt set ${tmp_path}/hog-${tmp_gpio} gpio-hog;
+fdt set ${tmp_path}/hog-${tmp_gpio} gpios "<0x${tmp_pin} 0>";
+fdt set ${tmp_path}/hog-${tmp_gpio} output-${tmp_level};
+fdt set ${tmp_path}/hog-${tmp_gpio} line-name "${tmp_gpio}"'
+
+setenv tmp_level high
+for tmp_gpio in ${param_gpio_high}; do
+	run add_gpio_hog
+done
+
+setenv tmp_level low
+for tmp_gpio in ${param_gpio_low}; do
+	run add_gpio_hog
+done
+
+env delete decompose_pin add_gpio_hog tmp_gpio tmp_level tmp_bankno tmp_bank tmp_pin tmp_path
